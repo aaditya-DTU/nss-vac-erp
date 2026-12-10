@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { History, ChevronDown, ChevronUp, Archive } from 'lucide-react';
-import clsx from 'clsx';
+import React, { useState } from "react";
+import { History, ChevronDown, ChevronUp, Archive } from "lucide-react";
+import clsx from "clsx";
 
 /**
  * Common "ledger" strip for items that have passed their deadline/end time
@@ -16,10 +16,12 @@ import clsx from 'clsx';
  * }]
  */
 export default function Ledger({
-  title = 'Ledger',
+  title = "Ledger",
   icon: Icon = History,
   items = [],
   onItemClick,
+  onEdit,
+  editLabel = "Edit",
   defaultOpen = false,
   emptyText = null,
 }) {
@@ -36,7 +38,9 @@ export default function Ledger({
       >
         <Icon size={16} />
         {title}
-        <span className="badge bg-primary-50 text-primary-700">{items.length}</span>
+        <span className="badge bg-primary-50 text-primary-700">
+          {items.length}
+        </span>
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
 
@@ -49,22 +53,44 @@ export default function Ledger({
           ) : (
             <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
               {items.map((it) => (
-                <button
+                <div
                   key={it.id}
-                  type="button"
-                  onClick={() => onItemClick?.(it)}
-                  className="card !p-3 text-left opacity-70 hover:opacity-100 hover:shadow-md transition-all cursor-pointer"
+                  className="card !p-3 hover:shadow-md transition-all"
                 >
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <h4 className="font-medium text-ink text-sm truncate">{it.title}</h4>
-                    {it.badge && (
-                      <span className={clsx('badge shrink-0', it.badgeClass || 'bg-ink/5 text-ink/50')}>
-                        {it.badge}
-                      </span>
+                  <button
+                    type="button"
+                    onClick={() => onItemClick?.(it)}
+                    className="w-full text-left opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-1">
+                      <h4 className="font-medium text-ink text-sm truncate">
+                        {it.title}
+                      </h4>
+                      {it.badge && (
+                        <span
+                          className={clsx(
+                            "badge shrink-0",
+                            it.badgeClass || "bg-ink/5 text-ink/50",
+                          )}
+                        >
+                          {it.badge}
+                        </span>
+                      )}
+                    </div>
+                    {it.meta && (
+                      <p className="text-xs text-ink/50 truncate">{it.meta}</p>
                     )}
-                  </div>
-                  {it.meta && <p className="text-xs text-ink/50 truncate">{it.meta}</p>}
-                </button>
+                  </button>
+                  {onEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(it)}
+                      className="btn-secondary w-full text-sm mt-2"
+                    >
+                      {editLabel}
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           )}

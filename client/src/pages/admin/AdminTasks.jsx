@@ -5,14 +5,7 @@ import api from "../../api/axios";
 import { format } from "date-fns";
 import { Plus, X, Pencil, Trash2 } from "lucide-react";
 import Ledger from "../../components/ledger/Ledger";
-import LedgerSummaryModal from "../../components/ledger/LedgerSummaryModal";
-
-const statusBadgeClass = {
-  approved: "bg-green-100 text-green-700",
-  pending: "bg-amber-100 text-amber-700",
-  rejected: "bg-red-100 text-red-700",
-  resubmit_requested: "bg-orange-100 text-orange-700",
-};
+import PastTaskSummary from "./PastTaskSummary";
 
 const emptyForm = {
   title: "",
@@ -35,12 +28,7 @@ export default function AdminTasks() {
   const [selectedTask, setSelectedTask] = useState(null);
   const [submissions, setSubmissions] = useState([]);
 
-  // Past-tasks ledger: clicking an entry pops a read-only overall summary
-  // (assigned/submitted/approved counts + every student's status), separate
-  // from the live "Review submissions" modal used for actionable review.
-  const [ledgerOpen, setLedgerOpen] = useState(false);
-  const [ledgerLoading, setLedgerLoading] = useState(false);
-  const [ledgerData, setLedgerData] = useState(null);
+  const [pastTask, setPastTask] = useState(null);
 
   const loadTasks = () => api.get("/tasks").then((r) => setTasks(r.data.tasks));
   useEffect(() => {
@@ -51,24 +39,6 @@ export default function AdminTasks() {
     setSelectedTask(task);
     const { data } = await api.get(`/tasks/${task._id}/submissions`);
     setSubmissions(data.submissions);
-  };
-
-  // Opens the ledger summary for a past (deadline-passed) task: overall
-  // stats plus every student's final submission status.
-  const openTaskLedgerSummary = async (item) => {
-    const task = tasks.find((t) => t._id === item.id);
-    if (!task) return;
-    setLedgerOpen(true);
-    setLedgerLoading(true);
-    setLedgerData({ task });
-    try {
-      const { data } = await api.get(`/tasks/${task._id}/submissions`);
-      setLedgerData({ task, submissions: data.submissions });
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to load summary");
-    } finally {
-      setLedgerLoading(false);
-    }
   };
 
   const review = async (subId, decision) => {
@@ -244,7 +214,7 @@ export default function AdminTasks() {
       <Ledger
         title="Past tasks"
         items={ledgerItems}
-        onItemClick={openTaskLedgerSummary}
+        onItemClick={(item) => setPastTask(tasks.find((t) => t._id === item.id))}
         onEdit={(item) => openEdit(tasks.find((t) => t._id === item.id))}
         editLabel="Extend deadline"
       />
@@ -502,46 +472,13 @@ export default function AdminTasks() {
         </div>
       )}
 
-      <LedgerSummaryModal
-        open={ledgerOpen}
-        onClose={() => {
-          setLedgerOpen(false);
-          setLedgerData(null);
-        }}
-        title={ledgerData?.task ? `${ledgerData.task.title} — summary` : ""}
-        subtitle={
-          ledgerData?.task
-            ? `Deadline was ${format(new Date(ledgerData.task.deadline), "MMM d, yyyy")}`
-            : ""
-        }
-        loading={ledgerLoading}
-        stats={
-          ledgerData?.task
-            ? [
-                {
-                  label: "Assigned",
-                  value: ledgerData.task.stats.assignedCount,
-                },
-                {
-                  label: "Submitted",
-                  value: ledgerData.task.stats.submittedCount,
-                },
-                {
-                  label: "Approved",
-                  value: ledgerData.task.stats.approvedCount,
-                },
-              ]
-            : []
-        }
-        rows={(ledgerData?.submissions || []).map((s) => ({
-          id: s._id,
-          primary: `${s.student?.name || "Unknown"} · ${s.student?.rollNo || "—"}`,
-          secondary: s.remarks || undefined,
-          badge: s.status.replace("_", " "),
-          badgeClass: statusBadgeClass[s.status],
-        }))}
-        emptyText="No students submitted this task."
-      />
+      {pastTask && (
+        <PastTaskSummary
+          key={pastTask._id}
+          task={pastTask}
+          onClose={() => setPastTask(null)}
+        />
+      )}
     </>
   );
 }

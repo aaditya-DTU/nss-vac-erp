@@ -1,7 +1,9 @@
 const Task = require("../models/Task");
 const Submission = require("../models/Submission");
 const User = require("../models/User");
+const { isObjectIdOrHexString } = require("mongoose");
 const { notify } = require("../utils/ledger");
+const { archiveFilename, streamTaskSubmissionsZip } = require("../utils/taskSubmissionsZip");
 
 // Resolves a task's assignment scope into a concrete list of student _ids.
 // Kept as one function so "who is this task for" is answered identically
@@ -105,7 +107,7 @@ exports.listTasks = async (req, res, next) => {
     const skip = (Number(page) - 1) * Number(limit);
     const [tasks, total] = await Promise.all([
       Task.find(query)
-        .sort({ deadline: 1 })
+        .sort({ deadline: 1, _id: 1 })
         .skip(skip)
         .limit(Number(limit))
         .populate("createdBy", "name"),
@@ -230,5 +232,32 @@ exports.getTaskSubmissions = async (req, res, next) => {
     res.json({ success: true, submissions });
   } catch (err) {
     next(err);
+  }
+};
+
+exports.downloadTaskSubmissions = async (req, res, next) => {
+  try {
+    const task = isObjectIdOrHexString(req.params.id)
+      ? await Task.findById(req.params.id).select("title").lean()
+      : null;
+    if (!task) {
+      return res.status(404).json({ success: false, message: "Task not found." });
+    }
+
+    const submissions = await Submission.find({ task: task._id })
+      .select("student status submittedAt proofUrl proofFilename proofLink remarks")
+      .populate("student", "name rollNo")
+      .sort({ submittedAt: 1, _id: 1 })
+      .lean();
+
+    res.attachment(archiveFilename(task.title));
+    res.set("Cache-Control", "private, no-store");
+    await streamTaskSubmissionsZip(res, submissions);
+  } catch (err) {
+    if (!res.headersSent && !res.destroyed) return next(err);
+    if (err.code !== "ERR_STREAM_PREMATURE_CLOSE" && err.name !== "AbortError") {
+      console.error("Task submissions ZIP failed:", err.message);
+    }
+    res.destroy();
   }
 };

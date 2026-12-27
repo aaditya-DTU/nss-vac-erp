@@ -12,5 +12,6 @@ router.get('/:id', ctrl.getTask);
 router.patch('/:id', authorize('admin'), ctrl.updateTask);
 router.delete('/:id', authorize('admin'), ctrl.deleteTask);
 router.get('/:id/submissions', authorize('admin'), ctrl.getTaskSubmissions);
+router.get('/:id/submissions.zip', authorize('admin'), ctrl.downloadTaskSubmissions);
 
 module.exports = router;

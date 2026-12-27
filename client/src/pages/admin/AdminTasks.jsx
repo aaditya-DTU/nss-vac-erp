@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { Plus, X, Pencil, Trash2 } from "lucide-react";
 import Ledger from "../../components/ledger/Ledger";
 import PastTaskSummary from "./PastTaskSummary";
+import TaskSubmissionsDownload from "./TaskSubmissionsDownload";
 
 const emptyForm = {
   title: "",
@@ -30,7 +31,20 @@ export default function AdminTasks() {
 
   const [pastTask, setPastTask] = useState(null);
 
-  const loadTasks = () => api.get("/tasks").then((r) => setTasks(r.data.tasks));
+  const loadTasks = async () => {
+    const limit = 100;
+    try {
+      const { data } = await api.get("/tasks", { params: { limit } });
+      const additionalPages = await Promise.all(
+        Array.from({ length: Math.max(0, data.pages - 1) }, (_, index) =>
+          api.get("/tasks", { params: { page: index + 2, limit } }),
+        ),
+      );
+      setTasks([...data.tasks, ...additionalPages.flatMap((page) => page.data.tasks)]);
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to load tasks.");
+    }
+  };
   useEffect(() => {
     loadTasks();
   }, []);
@@ -142,8 +156,9 @@ export default function AdminTasks() {
   // into the ledger below — still reachable, just out of the way.
   const visibleTasks = notArchived.filter((t) => new Date(t.deadline) >= now);
   const pastTasks = notArchived.filter((t) => new Date(t.deadline) < now);
+  const archivedTasks = tasks.filter((t) => t.status === "archived");
 
-  const ledgerItems = pastTasks
+  const toLedgerItems = (items) => items
     .sort((a, b) => new Date(b.deadline) - new Date(a.deadline))
     .map((t) => ({
       id: t._id,
@@ -213,10 +228,15 @@ export default function AdminTasks() {
 
       <Ledger
         title="Past tasks"
-        items={ledgerItems}
+        items={toLedgerItems(pastTasks)}
         onItemClick={(item) => setPastTask(tasks.find((t) => t._id === item.id))}
         onEdit={(item) => openEdit(tasks.find((t) => t._id === item.id))}
         editLabel="Extend deadline"
+      />
+      <Ledger
+        title="Archived tasks"
+        items={toLedgerItems(archivedTasks)}
+        onItemClick={(item) => setPastTask(tasks.find((t) => t._id === item.id))}
       />
 
       {showForm && (
@@ -379,6 +399,9 @@ export default function AdminTasks() {
             <h3 className="font-display text-xl text-primary-900 mb-4">
               {selectedTask.title} — submissions
             </h3>
+            <div className="mb-4">
+              <TaskSubmissionsDownload taskId={selectedTask._id} />
+            </div>
             <ul className="space-y-3">
               {submissions.map((s) => (
                 <li

@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { Download, ExternalLink, FileText, Search } from "lucide-react";
 import api from "../../api/axios";
 import LedgerSummaryModal from "../../components/ledger/LedgerSummaryModal";
+import TaskSubmissionsDownload from "./TaskSubmissionsDownload";
 
 const statusBadgeClass = {
   approved: "bg-green-100 text-green-700",
@@ -142,7 +143,8 @@ export default function PastTaskSummary({ task, onClose }) {
       open
       onClose={onClose}
       title={`${task.title} — summary`}
-      subtitle={`Deadline was ${format(new Date(task.deadline), "MMM d, yyyy")}`}
+      subtitle={`Deadline ${format(new Date(task.deadline), "MMM d, yyyy")}`}
+      extraActions={<TaskSubmissionsDownload taskId={taskId} />}
       stats={[
         { label: "Assigned", value: task.stats.assignedCount },
         { label: "Submitted", value: task.stats.submittedCount },

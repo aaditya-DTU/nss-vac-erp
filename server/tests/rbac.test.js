@@ -4,8 +4,14 @@ process.env.NODE_ENV = 'test';
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
+const JSZip = require('jszip');
+const { EventEmitter } = require('node:events');
+const https = require('node:https');
+const { Readable } = require('node:stream');
 const { connect, clearDatabase, closeDatabase } = require('./testDb');
 const User = require('../models/User');
+const Task = require('../models/Task');
+const Submission = require('../models/Submission');
 const { COOKIE_NAME } = require('../utils/authCookie');
 
 let app;
@@ -112,5 +118,94 @@ describe('RBAC boundary (middleware/auth.js + middleware/rbac.js)', () => {
       .send({ title: 'Escalation attempt', description: 'x', deadline: new Date(), role: 'admin' });
 
     expect(res.status).toBe(403);
+  });
+});
+
+describe('Task submissions ZIP', () => {
+  function parseZipBody(response, done) {
+    const chunks = [];
+    response.on('data', (chunk) => chunks.push(chunk));
+    response.once('error', done);
+    response.once('end', () => done(null, Buffer.concat(chunks)));
+  }
+
+  function makeTask(admin, overrides = {}) {
+    return Task.create({
+      title: 'Field report', description: 'Upload your report', deadline: new Date(),
+      createdBy: admin._id, ...overrides,
+    });
+  }
+
+  it('requires an admin session to export submissions', async () => {
+    const student = await makeUser();
+    const url = '/api/tasks/507f1f77bcf86cd799439011/submissions.zip';
+    await request(app).get(url).expect(401);
+    await request(app).get(url).set('Cookie', authCookie(student)).expect(403);
+  });
+
+  it('exports files and indexes links and unavailable proofs for the requested task', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const [task, otherTask, first, second, third] = await Promise.all([
+      makeTask(admin, { status: 'archived' }), makeTask(admin),
+      makeUser({ rollNo: 'A001' }), makeUser({ rollNo: 'A002' }), makeUser({ rollNo: 'A003' }),
+    ]);
+    const cloud = 'https://res.cloudinary.com/sample/raw/upload';
+    await Submission.create([
+      { task: task._id, student: first._id, status: 'approved', proofUrl: `${cloud}/first.pdf`, proofFilename: '../report.pdf' },
+      { task: task._id, student: second._id, status: 'rejected', proofUrl: `${cloud}/second.pdf`, proofFilename: 'report.pdf' },
+      { task: task._id, student: third._id, proofUrl: `${cloud}/missing.pdf`, proofLink: 'https://example.com/submitted-report', remarks: '=1+1' },
+      { task: otherTask._id, student: first._id, proofUrl: `${cloud}/other.pdf`, proofFilename: 'other.pdf' },
+    ]);
+    const getProof = jest.spyOn(https, 'get').mockImplementation((url, options, callback) => {
+      const file = url.pathname.split('/').pop();
+      async function* content() {
+        yield Buffer.from(file);
+        if (file === 'missing.pdf') throw new Error('Cloudinary connection interrupted');
+      }
+      const upstream = Readable.from(content());
+      upstream.statusCode = 200;
+      setImmediate(callback, upstream);
+      return new EventEmitter();
+    });
+
+    try {
+      const response = await request(app)
+        .get(`/api/tasks/${task._id}/submissions.zip`)
+        .set('Cookie', authCookie(admin))
+        .buffer(true).parse(parseZipBody)
+        .expect(200)
+        .expect('Content-Type', 'application/zip')
+        .expect('Content-Disposition', /Field report-submissions\.zip/)
+        .expect('Cache-Control', 'private, no-store');
+
+      const zip = await JSZip.loadAsync(response.body, { checkCRC32: true });
+      const proofs = zip.file(/^files\/A00[12]-[a-f0-9]{24}-report\.pdf$/);
+      expect(proofs).toHaveLength(2);
+      expect(await Promise.all(proofs.map((file) => file.async('string')))).toEqual(['first.pdf', 'second.pdf']);
+      const index = await zip.file('submissions.csv').async('string');
+      expect(index).toContain('"approved"');
+      expect(index).toContain('"rejected"');
+      expect(index).toContain('"Could not download upload","https://example.com/submitted-report","\'=1+1"');
+      expect(index).not.toContain('other.pdf');
+      expect(getProof.mock.calls.map(([url]) => url.href).sort()).toEqual([
+        `${cloud}/first.pdf`, `${cloud}/missing.pdf`, `${cloud}/second.pdf`,
+      ]);
+    } finally {
+      getProof.mockRestore();
+    }
+  });
+
+  it('returns an index-only ZIP for an empty task and 404 for a missing task', async () => {
+    const admin = await makeUser({ role: 'admin' });
+    const task = await makeTask(admin);
+    const cookie = authCookie(admin);
+    const response = await request(app)
+      .get(`/api/tasks/${task._id}/submissions.zip`)
+      .set('Cookie', cookie)
+      .buffer(true).parse(parseZipBody)
+      .expect(200);
+    const zip = await JSZip.loadAsync(response.body);
+    expect(Object.keys(zip.files)).toEqual(['submissions.csv']);
+    await request(app).get('/api/tasks/missing/submissions.zip').set('Cookie', cookie).expect(404);
   });
 });

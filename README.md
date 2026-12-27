@@ -119,7 +119,7 @@ Uses `mongodb-memory-server`, so no real database connection is needed for tests
 
 Open **Students → Semester rollover** as an admin. The CSV template includes `name,email,rollNo,branch,year,section`. Preview additions and profile changes, correct any identity conflicts in the file or student records, then apply. Dates follow IST and the new semester starts immediately when applied.
 
-An archive stores the prior roster with its hours and points at rollover, plus tasks and events with deadlines or end dates in the prior term. Submissions and attendance stay available through the archive reports. Students absent from the CSV retain their accounts. New roster students use **Set or reset your password** on the sign-in page to verify their university email and set their first password.
+An archive stores the prior roster with its hours and points at rollover, plus tasks and events with deadlines or end dates in the prior term. Submissions and attendance stay available through the archive reports. Upload the complete roster. Applying the rollover disables sign-in for student accounts omitted from the CSV and preserves their records. A later rollover restores access when it includes an account deactivated by a previous rollover. New roster students use **Set or reset your password** on the sign-in page to verify their university email and set their first password.
 
 ---
 

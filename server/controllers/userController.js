@@ -158,7 +158,9 @@ exports.updateUser = async (req, res, next) => {
       if (req.body[k] !== undefined) updates[k] = req.body[k];
     });
 
-    const user = await User.findByIdAndUpdate(req.params.id, updates, {
+    const update = { $set: updates };
+    if (Object.hasOwn(updates, 'isActive')) update.$unset = { rosterDeactivatedIn: '' };
+    const user = await User.findByIdAndUpdate(req.params.id, update, {
       new: true,
       runValidators: true,
     });
@@ -184,7 +186,7 @@ exports.deleteUser = async (req, res, next) => {
   try {
     const user = await User.findByIdAndUpdate(
       req.params.id,
-      { isActive: false },
+      { $set: { isActive: false }, $unset: { rosterDeactivatedIn: '' } },
       { new: true },
     );
     if (!user)

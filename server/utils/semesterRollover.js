@@ -107,7 +107,7 @@ function planRoster(roster, accounts) {
     const existing = matches.size === 1 ? matches.values().next().value : null;
     if (existing) {
       if (existing.role !== 'student') conflicts.push('This email or roll number belongs to an admin account.');
-      else if (!existing.isActive) conflicts.push('This student account is inactive. Review it in Students before importing.');
+      else if (!existing.isActive && !existing.rosterDeactivatedIn) conflicts.push('This student account was deactivated outside rollover. Review it in Students before importing.');
       if (existing.email?.trim().toLowerCase() !== email || (existing.rollNo && existing.rollNo.trim().toUpperCase() !== rollNo)) {
         conflicts.push('The email and roll number disagree with the existing account.');
       }
@@ -115,7 +115,11 @@ function planRoster(roster, accounts) {
 
     const current = existing?.role === 'student' ? Object.fromEntries(PROFILE_FIELDS.map((field) => [field, existing[field] ?? ''])) : null;
     const changes = current ? PROFILE_FIELDS.filter((field) => current[field] !== row.student[field]) : [];
-    const action = conflicts.length ? 'conflict' : !existing ? 'add' : changes.length ? 'update' : 'unchanged';
+    let action = 'unchanged';
+    if (conflicts.length) action = 'conflict';
+    else if (!existing) action = 'add';
+    else if (!existing.isActive) action = 'reactivate';
+    else if (changes.length) action = 'update';
     return { ...row, conflicts, action, changes, current, studentId: existing?._id };
   });
 }
@@ -145,9 +149,14 @@ async function prepareRollover(input, session = null) {
   if (existingTerm) throw rolloverError(409, 'A semester already uses one of these names or start dates.');
 
   const roster = parseRows(input.csv);
-  const accounts = await User.find().select('name email rollNo branch year section role isActive isVerified totalHours totalPoints rosterSemester')
+  const accountRecords = await User.find().select('name email rollNo branch year section role isActive isVerified totalHours totalPoints rosterSemester rosterDeactivatedIn')
     .sort({ _id: 1 }).session(session).lean();
+  const accounts = accountRecords.map((account) => ({ isActive: true, ...account }));
   const rows = planRoster(roster, accounts);
+  const included = new Set(rows.filter((row) => row.studentId).map((row) => String(row.studentId)));
+  const deactivations = accounts
+    .filter((account) => account.role === 'student' && account.isActive && !included.has(String(account._id)))
+    .map(({ _id, name, email, rollNo }) => ({ _id, name, email, rollNo }));
   const archivedStudents = accounts.filter((account) => account.role === 'student' && (
     !current || String(account.rosterSemester) === String(current._id) || (!account.rosterSemester && account.isActive)
   ));
@@ -164,16 +173,18 @@ async function prepareRollover(input, session = null) {
     updates: rows.filter((row) => row.action === 'update').length,
     unchanged: rows.filter((row) => row.action === 'unchanged').length,
     conflicts: rows.filter((row) => row.action === 'conflict').length,
+    deactivations: deactivations.length,
+    reactivations: rows.filter((row) => row.action === 'reactivate').length,
   };
   const archiveCounts = { students: archivedStudents.length, tasks: tasks.length, events: events.length };
   const previewId = createHash('sha256').update(JSON.stringify([
-    previous, next, current?._id, rows, tasks, events, pendingSubmissions,
+    previous, next, current?._id, rows, deactivations, tasks, events, pendingSubmissions,
     archivedStudents.map(({ _id, name, email, rollNo, branch, year, section, isActive, isVerified }) => (
       [_id, name, email, rollNo, branch, year, section, isActive, isVerified]
     )),
   ])).digest('hex');
 
-  return { previous, next, current, rows, archivedStudents, tasks, events, pendingSubmissions, counts, archiveCounts, previewId };
+  return { previous, next, current, rows, deactivations, archivedStudents, tasks, events, pendingSubmissions, counts, archiveCounts, previewId };
 }
 
 module.exports = { currentSemester, prepareRollover, rolloverError };

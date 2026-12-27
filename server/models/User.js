@@ -16,6 +16,7 @@ const userSchema = new mongoose.Schema(
     year: { type: Number, min: 1, max: 4 },
     section: { type: String, trim: true },
     rosterSemester: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester' },
+    rosterDeactivatedIn: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester' },
     rosterPending: { type: Boolean, default: false },
 
     avatarUrl: { type: String, default: '' },

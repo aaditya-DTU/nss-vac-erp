@@ -30,11 +30,12 @@ exports.overview = async (req, res, next) => {
 exports.preview = async (req, res, next) => {
   try {
     const plan = await prepareRollover(req.body);
-    const { previous, next: upcoming, counts, archiveCounts, pendingSubmissions, previewId, rows } = plan;
+    const { previous, next: upcoming, counts, archiveCounts, pendingSubmissions, previewId, rows, deactivations } = plan;
     res.set('Cache-Control', 'private, no-store');
     res.json({
       success: true, previous, upcoming, counts, archiveCounts, pendingSubmissions, previewId,
       rows: rows.map(({ studentId, ...row }) => row),
+      deactivations: deactivations.map(({ _id, ...student }) => student),
     });
   } catch (err) {
     respondToError(err, res, next);
@@ -48,6 +49,9 @@ async function saveRollover(input, actor, session) {
   const plan = await prepareRollover(input, session);
   if (plan.previewId !== input.previewId) throw rolloverError(409, 'The roster or semester records changed. Preview the rollover again.');
   if (plan.counts.conflicts) throw rolloverError(409, 'Resolve the roster conflicts and preview the corrected file before applying.');
+  if (plan.deactivations.length && input.confirmDeactivations !== true) {
+    throw rolloverError(409, 'Review the omitted accounts and apply the rollover with sign-in changes.');
+  }
 
   const archiveFields = {
     endBefore: plan.next.startDate, archivedAt: new Date(), archivedBy: actor, archiveCounts: plan.archiveCounts,
@@ -57,10 +61,10 @@ async function saveRollover(input, actor, session) {
     : await new Semester({ ...plan.previous, ...archiveFields }).save({ session });
   if (!archive) throw rolloverError(409, 'The previous semester was already archived. Reload the page.');
 
-  const { additions, updates, unchanged } = plan.counts;
+  const { additions, updates, unchanged, reactivations } = plan.counts;
   const current = await new Semester({
     ...plan.next, previous: archive._id, startedBy: actor, previewId: input.previewId,
-    importCounts: { additions, updates, unchanged },
+    importCounts: { additions, updates, unchanged, reactivations, deactivations: plan.deactivations.length },
   }).save({ session });
   await SemesterState.updateOne({ _id: 'current' }, { $set: { current: current._id } }, { session, upsert: true });
 
@@ -76,8 +80,20 @@ async function saveRollover(input, actor, session) {
       return { insertOne: { document: { ...row.student, role: 'student', rosterSemester: current._id, rosterPending: true } } };
     }
     const { email, ...fields } = row.student;
-    return { updateOne: { filter: { _id: row.studentId }, update: { $set: { ...fields, rosterSemester: current._id } } } };
+    const update = { $set: { ...fields, rosterSemester: current._id } };
+    if (row.action === 'reactivate') {
+      update.$set.isActive = true;
+      update.$unset = { rosterDeactivatedIn: '' };
+    }
+    return { updateOne: { filter: { _id: row.studentId }, update } };
   }), { session });
+
+  const deactivatedStudentIds = plan.deactivations.map((student) => student._id);
+  if (deactivatedStudentIds.length) {
+    await User.updateMany({ _id: { $in: deactivatedStudentIds } }, {
+      $set: { isActive: false, rosterDeactivatedIn: current._id },
+    }, { session });
+  }
 
   if (plan.tasks.length) {
     await Task.updateMany({ _id: { $in: plan.tasks.map((task) => task._id) } }, { status: 'archived', archivedSemester: archive._id }, { session });
@@ -95,7 +111,7 @@ async function saveRollover(input, actor, session) {
     actor, action: 'semester.rollover', targetType: 'Semester', targetId: current._id,
     meta: { previous: archive._id, archived: plan.archiveCounts, imported: current.importCounts },
   }).save({ session });
-  return { current, archiveId: archive._id };
+  return { current, archiveId: archive._id, deactivatedStudentIds };
 }
 
 exports.apply = async (req, res, next) => {
@@ -104,7 +120,15 @@ exports.apply = async (req, res, next) => {
       throw rolloverError(400, 'Generate a preview before applying the rollover.');
     }
     await Promise.all([Semester, SemesterState, SemesterRoster, User, Task, Event, AuditLog].map((model) => model.init()));
-    const result = await connection.transaction((session) => saveRollover(req.body, req.user._id, session));
+    const { deactivatedStudentIds = [], ...result } = await connection.transaction((session) => saveRollover(req.body, req.user._id, session));
+    const io = req.app.get('io');
+    if (io && deactivatedStudentIds.length) {
+      try {
+        io.in(deactivatedStudentIds.map((id) => `user:${id}`)).disconnectSockets(true);
+      } catch (err) {
+        console.error('Could not disconnect deactivated student sockets:', err.message);
+      }
+    }
     res.json({ success: true, ...result });
   } catch (err) {
     if (err.code === 11000) return respondToError(rolloverError(409, 'An account or semester changed during the rollover. Generate a new preview.'), res, next);

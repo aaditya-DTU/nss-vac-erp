@@ -12,6 +12,7 @@ const Task = require('../models/Task');
 const Event = require('../models/Event');
 const Attendance = require('../models/Attendance');
 const AuditLog = require('../models/AuditLog');
+const EmailOtp = require('../models/EmailOtp');
 const PasswordResetOtp = require('../models/PasswordResetOtp');
 const SemesterRoster = require('../models/SemesterRoster');
 const { Semester, SemesterState } = require('../models/Semester');
@@ -37,13 +38,14 @@ async function fixtures() {
   const [admin, returning, absent] = await Promise.all([
     User.create({ name: 'Admin', role: 'admin', email: 'admin@dtu.ac.in', password: 'testpass' }),
     User.create({ name: 'Returning', email: 'returning@dtu.ac.in', rollNo: '2K23/MC/01', branch: 'MC', year: 1, section: 'A', totalHours: 4, totalPoints: 12, isVerified: true, password: 'testpass' }),
-    User.create({ name: 'Absent', email: 'absent@dtu.ac.in', rollNo: '2K23/MC/02', password: 'testpass' }),
+    User.create({ name: 'Absent', email: 'absent@dtu.ac.in', rollNo: '2K23/MC/02', isVerified: true, password: 'testpass' }),
   ]);
   return { admin, returning, absent };
 }
 
 const preview = (admin, input = draft) => request(app).post(`${base}/preview`).set('Cookie', cookie(admin)).send(input);
-const apply = (admin, id, input = draft) => request(app).post(`${base}/apply`).set('Cookie', cookie(admin)).send({ ...input, previewId: id });
+const apply = (admin, id, input = draft) => request(app).post(`${base}/apply`).set('Cookie', cookie(admin))
+  .send({ confirmDeactivations: true, ...input, previewId: id });
 
 test('preview reports conflicts without creating students or archiving records', async () => {
   const { admin, returning } = await fixtures();
@@ -70,16 +72,25 @@ test('rollover snapshots the old roster, archives rows before the IST cutoff, an
   ]);
   const checkIn = await Attendance.create({ event: event._id, student: returning._id });
   const planned = await preview(admin).expect(200);
-  expect(planned.body.counts).toEqual({ additions: 1, updates: 1, unchanged: 0, conflicts: 0 });
+  expect(planned.body.counts).toEqual({ additions: 1, updates: 1, unchanged: 0, conflicts: 0, deactivations: 1, reactivations: 0 });
+  expect(planned.body.deactivations).toEqual([{ name: absent.name, email: absent.email, rollNo: absent.rollNo }]);
   expect(planned.body.archiveCounts).toEqual({ students: 2, tasks: 1, events: 1 });
   expect((await User.findById(returning._id)).section).toBe('A');
+  const oldLogin = await request(app).post('/api/auth/login').send({ email: absent.email, password: 'testpass' }).expect(200);
+  const oldSession = oldLogin.headers['set-cookie'][0].split(';')[0];
+  await apply(admin, planned.body.previewId, { ...draft, confirmDeactivations: false }).expect(409);
+  expect((await User.findById(absent._id)).isActive).toBe(true);
 
   const applied = await apply(admin, planned.body.previewId).expect(200);
   const repeated = await apply(admin, planned.body.previewId).expect(200);
   expect(repeated.body.archiveId).toBe(applied.body.archiveId);
   expect(await AuditLog.countDocuments({ action: 'semester.rollover' })).toBe(1);
   expect(await User.findById(returning._id)).toMatchObject({ year: 2, section: 'B', totalHours: 4, totalPoints: 12, isVerified: true });
-  expect((await User.findById(absent._id)).isActive).toBe(true);
+  expect(await User.findById(absent._id)).toMatchObject({ isActive: false });
+  await request(app).post('/api/auth/login').send({ email: absent.email, password: 'testpass' }).expect(403);
+  await request(app).get('/api/auth/me').set('Cookie', oldSession).expect(401);
+  await request(app).get('/api/auth/me').set('Cookie', cookie(returning)).expect(200);
+  await request(app).get('/api/auth/me').set('Cookie', cookie(admin)).expect(200);
   expect(await User.findOne({ email: 'new@dtu.ac.in' }).select('+password')).toMatchObject({ rosterPending: true, isVerified: false, password: undefined });
   expect((await Task.findById(task._id)).status).toBe('archived');
   expect((await Task.findById(nextTask._id)).status).toBe('published');
@@ -91,20 +102,27 @@ test('rollover snapshots the old roster, archives rows before the IST cutoff, an
   await request(app).get(archiveUrl).set('Cookie', cookie(returning)).expect(403);
   const archive = await request(app).get(archiveUrl).set('Cookie', cookie(admin)).expect(200);
   expect(archive.body.students.find((student) => student.student === returning.id)).toMatchObject({ section: 'A', year: 1, totalHours: 4 });
+  expect(archive.body.students.find((student) => student.student === absent.id)).toMatchObject({ isActive: true });
   expect(archive.body.tasks.map((entry) => entry._id)).toEqual([task.id]);
   expect(archive.body.events.map((entry) => entry._id)).toEqual([event.id]);
 
-  const next = { ...draft, previousName: 'Odd 2024', previousStart: '2024-07-01', nextName: 'Even 2025', nextStart: '2025-01-01' };
+  const next = {
+    ...draft, previousName: 'Odd 2024', previousStart: '2024-07-01', nextName: 'Even 2025', nextStart: '2025-01-01',
+    csv: draft.csv + 'Absent,absent@dtu.ac.in,2K23/MC/02,MC,2,C\n',
+  };
   const second = await preview(admin, next).expect(200);
+  expect(second.body.counts.reactivations).toBe(1);
   const secondApply = await apply(admin, second.body.previewId, next).expect(200);
   expect(secondApply.body.archiveId).toBe(applied.body.current._id);
+  expect((await User.findById(absent._id)).rosterDeactivatedIn).toBeUndefined();
+  await request(app).post('/api/auth/login').send({ email: absent.email, password: 'testpass' }).expect(200);
   const overview = await request(app).get(base).set('Cookie', cookie(admin)).expect(200);
   expect(overview.body.current.name).toBe('Even 2025');
   expect(overview.body.archives.map((term) => term.name)).toEqual(['Odd 2024', 'Even 2024']);
 });
 
 test('a changed preview or failed write leaves the roster and semester untouched', async () => {
-  const { admin, returning } = await fixtures();
+  const { admin, returning, absent } = await fixtures();
   const first = await preview(admin).expect(200);
   await User.findByIdAndUpdate(returning._id, { section: 'C' });
   await apply(admin, first.body.previewId).expect(409);
@@ -121,6 +139,31 @@ test('a changed preview or failed write leaves the roster and semester untouched
   expect(await SemesterRoster.countDocuments()).toBe(0);
   expect(await User.findOne({ email: 'new@dtu.ac.in' })).toBeNull();
   expect((await User.findById(returning._id)).section).toBe('C');
+  expect((await User.findById(absent._id)).isActive).toBe(true);
+});
+
+test('a deactivated student cannot finish a pending registration or restart it', async () => {
+  const { admin, absent } = await fixtures();
+  await User.findByIdAndUpdate(absent._id, { isVerified: false });
+  const otp = '654321';
+  await EmailOtp.create({ email: absent.email, otpHash: await bcrypt.hash(otp, 4), expiresAt: new Date(Date.now() + 60000) });
+  const planned = await preview(admin).expect(200);
+  await apply(admin, planned.body.previewId).expect(200);
+
+  await request(app).post('/api/auth/register').send({ name: absent.name, email: absent.email, password: 'testpass' }).expect(403);
+  await request(app).post('/api/auth/resend-otp').send({ email: absent.email }).expect(400);
+  const verification = await request(app).post('/api/auth/verify-otp').send({ email: absent.email, otp }).expect(404);
+  expect(verification.headers['set-cookie']).toBeUndefined();
+});
+
+test('including a student suspended by an admin flags a conflict', async () => {
+  const { admin, returning } = await fixtures();
+  await request(app).delete(`/api/users/${returning.id}`).set('Cookie', cookie(admin)).expect(200);
+  const planned = await preview(admin).expect(200);
+  expect(planned.body.rows[0].action).toBe('conflict');
+  expect(planned.body.counts.reactivations).toBe(0);
+  await apply(admin, planned.body.previewId).expect(409);
+  expect((await User.findById(returning._id)).isActive).toBe(false);
 });
 
 test('new roster students set their first password using the university email code', async () => {

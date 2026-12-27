@@ -11,6 +11,8 @@ const archiveDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', time
 const actions = {
   add: ['Add account', 'bg-green-100 text-green-800'],
   update: ['Update', 'bg-blue-100 text-blue-800'],
+  reactivate: ['Restore sign-in', 'bg-green-100 text-green-800'],
+  deactivate: ['Disable sign-in', 'bg-amber-100 text-amber-800'],
   unchanged: ['No profile changes', 'bg-primary-50 text-primary-700'],
   conflict: ['Conflict', 'bg-red-100 text-red-800'],
 };
@@ -32,7 +34,12 @@ function Preview({ preview, applying, onApply }) {
   const { counts, archiveCounts, pendingSubmissions } = preview;
   const [filter, setFilter] = useState(counts.conflicts ? 'conflict' : 'all');
   const [page, setPage] = useState(1);
-  const rows = preview.rows.filter((row) => filter === 'all' || row.action === filter);
+  const deactivations = preview.deactivations.map((student) => ({ student, action: 'deactivate', conflicts: [] }));
+  const rows = [...preview.rows, ...deactivations].filter((row) => filter === 'all' || row.action === filter);
+  const showRows = (value) => {
+    setFilter(value);
+    setPage(1);
+  };
 
   return (
     <section className="card space-y-4">
@@ -42,13 +49,17 @@ function Preview({ preview, applying, onApply }) {
           <p className="text-sm text-ink/70">{preview.previous.name} → {preview.upcoming.name}</p>
         </div>
         <button type="button" className="btn-primary" disabled={applying || counts.conflicts > 0} onClick={onApply}>
-          {applying ? 'Applying…' : 'Apply rollover'}
+          {applying ? 'Applying…' : counts.deactivations ? `Apply rollover and disable ${counts.deactivations} sign-in${counts.deactivations === 1 ? '' : 's'}` : 'Apply rollover'}
         </button>
       </div>
       <div className="flex flex-wrap gap-2 text-sm">
         <span className="badge bg-green-100 text-green-800">{counts.additions} new</span>
         <span className="badge bg-blue-100 text-blue-800">{counts.updates} updates</span>
         <span className="badge bg-primary-50 text-primary-700">{counts.unchanged} unchanged</span>
+        {counts.reactivations > 0 && <span className="badge bg-green-100 text-green-800">Restore sign-in ({counts.reactivations})</span>}
+        <button type="button" className="badge bg-amber-100 text-amber-800 hover:underline" onClick={() => showRows('deactivate')}>
+          Disable sign-in ({counts.deactivations})
+        </button>
         <span className="badge bg-red-100 text-red-800">{counts.conflicts} conflicts</span>
       </div>
       <p className="text-sm text-ink/70">The archive will contain {archiveCounts.students} student records, {archiveCounts.tasks} tasks and {archiveCounts.events} events.</p>
@@ -57,7 +68,7 @@ function Preview({ preview, applying, onApply }) {
 
       <label className="block max-w-xs text-sm font-medium">
         Show rows
-        <select className="input mt-1" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1); }}>
+        <select className="input mt-1" value={filter} onChange={(event) => showRows(event.target.value)}>
           <option value="all">All rows</option>
           {Object.entries(actions).map(([value, [label]]) => <option value={value} key={value}>{label}</option>)}
         </select>
@@ -73,13 +84,16 @@ function Preview({ preview, applying, onApply }) {
               {rows.slice((page - 1) * pageSize, page * pageSize).map((row) => {
                 const [label, color] = actions[row.action];
                 return (
-                  <tr key={row.line} className="align-top">
-                    <td className="p-3">{row.line}</td>
+                  <tr key={row.line ?? row.student.email} className="align-top">
+                    <td className="p-3">{row.line ?? '—'}</td>
                     <td className="p-3"><p className="font-medium">{row.student.name || '—'}</p><p className="break-all text-xs text-ink/60">{row.student.email}</p></td>
-                    <td className="p-3"><p>{row.student.rollNo || '—'}</p><p className="text-xs text-ink/60">{row.student.branch} · Year {row.student.year || '—'} · Section {row.student.section || '—'}</p></td>
+                    <td className="p-3">
+                      <p>{row.student.rollNo || '—'}</p>
+                      <p className="text-xs text-ink/60">{row.action === 'deactivate' ? 'Outside the new roster' : `${row.student.branch} · Year ${row.student.year || '—'} · Section ${row.student.section || '—'}`}</p>
+                    </td>
                     <td className="p-3">
                       <span className={`badge ${color}`}>{label}</span>
-                      {row.action === 'update' && <ul className="mt-2 space-y-1 text-xs text-ink/70">
+                      {(row.action === 'update' || row.action === 'reactivate') && row.changes.length > 0 && <ul className="mt-2 space-y-1 text-xs text-ink/70">
                         {row.changes.map((field) => <li key={field}>{labels[field]} {row.current[field] || '—'} → {row.student[field]}</li>)}
                       </ul>}
                       {row.conflicts.length > 0 && <ul className="mt-2 space-y-1 text-xs text-red-700">{row.conflicts.map((message) => <li key={message}>{message}</li>)}</ul>}
@@ -209,6 +223,7 @@ export default function AdminSemesterRollover() {
         previousStart: overview.current?.startDate || form.previousStart, csv: await file.text(),
       };
       const { data } = await api.post(`${endpoint}/preview`, input);
+      if (!Array.isArray(data.deactivations)) throw new Error('The server must be updated before you can preview sign-in changes.');
       setReview({ input, preview: data });
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Could not preview this roster.');
@@ -221,7 +236,10 @@ export default function AdminSemesterRollover() {
     if (!review || status) return;
     setStatus('applying');
     try {
-      const { data } = await api.post(`${endpoint}/apply`, { ...review.input, previewId: review.preview.previewId });
+      const { data } = await api.post(`${endpoint}/apply`, {
+        ...review.input, previewId: review.preview.previewId,
+        confirmDeactivations: review.preview.counts.deactivations > 0,
+      });
       setReview(null);
       setForm(emptyForm);
       setFile(null);
@@ -272,7 +290,8 @@ export default function AdminSemesterRollover() {
             <label className="block text-sm font-medium">Student roster CSV
               <input key={fileKey} className="input mt-1" type="file" accept=".csv,text/csv" required onChange={(event) => { setFile(event.target.files?.[0] || null); setReview(null); }} />
             </label>
-            <p className="text-sm text-ink/70">New students choose <strong>Set or reset your password</strong> on the sign-in page and verify their university email. Students absent from the file keep their current access.</p>
+            <p className="text-sm text-ink/70">Upload the complete roster. Applying the rollover disables sign-in for student accounts omitted from the file and preserves their records.</p>
+            <p className="text-sm text-ink/70">New students choose <strong>Set or reset your password</strong> on the sign-in page and verify their university email.</p>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" className="btn-primary">{status === 'previewing' ? 'Preparing preview…' : 'Preview rollover'}</button>
               <a className="text-sm text-primary-700 underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(sample)}`} download="semester-roster-template.csv">Download CSV template</a>

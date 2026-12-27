@@ -44,6 +44,9 @@ exports.register = async (req, res, next) => {
     }
 
     const existing = await User.findOne({ email: email.toLowerCase() });
+    if (existing && !existing.isActive) {
+      return res.status(403).json({ success: false, message: 'This account has been deactivated. Contact your NSS admin.' });
+    }
     if (existing?.rosterPending) {
       return res.status(409).json({ success: false, message: 'Your account was added through the semester roster. Choose Set or reset your password on the sign-in page.' });
     }

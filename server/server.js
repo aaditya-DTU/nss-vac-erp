@@ -7,6 +7,7 @@ const app = require('./app');
 const connectDB = require('./config/db');
 const scheduleDeadlineReminders = require('./jobs/deadlineReminders');
 const KnowledgeBase = require('./models/KnowledgeBase');
+const User = require('./models/User');
 const { defaultFaqs } = require('./utils/defaultFaqs');
 const { COOKIE_NAME } = require('./utils/authCookie');
 
@@ -49,7 +50,7 @@ const io = new Server(server, {
 //      through Vite's dev proxy (vite.config.js has ws:true) and the
 //      cookie is first-party there, so there's no reason to force the
 //      token round-trip locally too.
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   try {
     let token = socket.handshake.auth?.token;
 
@@ -63,7 +64,9 @@ io.use((socket, next) => {
 
     if (!token) return next();
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    socket.userId = decoded.id;
+    const user = await User.findById(decoded.id).select('isActive');
+    if (!user?.isActive) return next(new Error('Account not found or deactivated.'));
+    socket.userId = String(user._id);
     next();
   } catch {
     next();

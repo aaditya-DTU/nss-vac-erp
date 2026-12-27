@@ -34,9 +34,12 @@ exports.verifyOtp = async (req, res, next) => {
       return res.status(400).json({ success: false, message: `Incorrect code. ${remaining} attempt${remaining === 1 ? '' : 's'} left.` });
     }
 
-    const user = await User.findOneAndUpdate({ email: email.toLowerCase(), rosterPending: { $ne: true } }, { isVerified: true }, { new: true });
+    const user = await User.findOneAndUpdate({
+      email: email.toLowerCase(), rosterPending: { $ne: true },
+      $or: [{ isActive: true }, { isActive: { $exists: false } }],
+    }, { isVerified: true }, { new: true });
     if (!user) {
-      return res.status(404).json({ success: false, message: 'Account not found. Please register again.' });
+      return res.status(404).json({ success: false, message: 'This account could not be verified. Contact your NSS admin.' });
     }
 
     await EmailOtp.deleteOne({ email: email.toLowerCase() });
@@ -58,7 +61,7 @@ exports.resendOtp = async (req, res, next) => {
     if (!email) return res.status(400).json({ success: false, message: 'Email is required.' });
 
     const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user || user.isVerified || user.rosterPending) {
+    if (!user || !user.isActive || user.isVerified || user.rosterPending) {
       return res.status(400).json({ success: false, message: 'No pending verification for this email.' });
     }
 

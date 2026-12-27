@@ -11,7 +11,7 @@ const semesterSchema = new Schema({
   startedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   previewId: { type: String, unique: true, sparse: true },
   archiveCounts: { students: Number, tasks: Number, events: Number },
-  importCounts: { additions: Number, updates: Number, unchanged: Number },
+  importCounts: { additions: Number, updates: Number, unchanged: Number, deactivations: Number, reactivations: Number },
 }, { timestamps: true });
 
 const semesterStateSchema = new Schema({

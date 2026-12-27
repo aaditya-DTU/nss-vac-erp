@@ -6,27 +6,31 @@ const Notification = require('../models/Notification');
 // updating the User cache atomically is what keeps the leaderboard and the
 // certificate-eligibility check trustworthy — nothing should mutate
 // User.totalHours/totalPoints directly anywhere else in the codebase.
-async function awardCredit({ studentId, source, refId, points = 0, hours = 0, note, awardedBy, io }) {
-  const entry = await PointsLedger.create({ student: studentId, source, refId, points, hours, note, awardedBy });
+async function awardCredit({ studentId, source, refId, points = 0, hours = 0, note, awardedBy, io, session }) {
+  const entry = await new PointsLedger({ student: studentId, source, refId, points, hours, note, awardedBy }).save({ session });
 
   const updatedUser = await User.findByIdAndUpdate(
     studentId,
     { $inc: { totalPoints: points, totalHours: hours } },
-    { new: true }
+    { new: true, session }
   );
 
-  if (io) {
-    io.to(`user:${studentId}`).emit('ledger:update', {
-      totalPoints: updatedUser.totalPoints,
-      totalHours: updatedUser.totalHours,
-      delta: { points, hours },
-    });
+  if (io && updatedUser) {
+    emitLedgerUpdate(io, updatedUser, { points, hours });
   }
 
   return entry;
 }
 
-async function reverseCredit({ studentId, originalEntry, note, awardedBy, io }) {
+function emitLedgerUpdate(io, user, delta) {
+  io.to(`user:${user._id}`).emit('ledger:update', {
+    totalPoints: user.totalPoints,
+    totalHours: user.totalHours,
+    delta,
+  });
+}
+
+async function reverseCredit({ studentId, originalEntry, note, awardedBy, io, session }) {
   return awardCredit({
     studentId,
     source: 'reversal',
@@ -36,13 +40,14 @@ async function reverseCredit({ studentId, originalEntry, note, awardedBy, io }) 
     note: note || `Reversal of ledger entry ${originalEntry._id}`,
     awardedBy,
     io,
+    session,
   });
 }
 
-async function notify({ userId, title, message, type = 'general', link, io }) {
-  const n = await Notification.create({ user: userId, title, message, type, link });
+async function notify({ userId, title, message, type = 'general', link, io, session }) {
+  const n = await new Notification({ user: userId, title, message, type, link }).save({ session });
   if (io) io.to(`user:${userId}`).emit('notification:new', n);
   return n;
 }
 
-module.exports = { awardCredit, reverseCredit, notify };
+module.exports = { awardCredit, reverseCredit, notify, emitLedgerUpdate };

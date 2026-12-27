@@ -3,9 +3,12 @@ const QRCode = require("qrcode");
 const ExcelJS = require("exceljs");
 const Event = require("../models/Event");
 const Attendance = require("../models/Attendance");
-const PointsLedger = require("../models/PointsLedger");
 const AuditLog = require("../models/AuditLog");
-const { awardCredit, reverseCredit, notify } = require("../utils/ledger");
+const { reverseCredit, notify } = require("../utils/ledger");
+const {
+  attendanceError, writeAttendance, eventCreditRecords, recordEventAttendance,
+  publishEventCredit, isDuplicateAttendance,
+} = require("../utils/eventAttendance");
 const { distanceMeters } = require("../utils/geo");
 
 exports.createEvent = async (req, res, next) => {
@@ -206,25 +209,16 @@ exports.checkIn = async (req, res, next) => {
       });
     }
 
-    const attendance = await Attendance.create({
-      event: event._id,
-      student: req.user._id,
-      method: "qr",
+    const { attendance, credit } = await writeAttendance((session) => recordEventAttendance({
+      event, studentId: req.user._id, method: "qr", session,
       distanceFromVenueMeters: distance != null ? Math.round(distance) : null,
-    });
-
-    await awardCredit({
-      studentId: req.user._id,
-      source: "event",
-      refId: event._id,
-      points: event.pointsWorth,
-      hours: event.hoursWorth,
-      note: `Attended: ${event.title}`,
-      io,
-    });
-
+    }), { allowStandalone: true });
+    if (credit) await publishEventCredit(io, attendance.student, [credit]);
     res.status(201).json({ success: true, attendance });
   } catch (err) {
+    if (isDuplicateAttendance(err)) {
+      return res.status(409).json({ success: false, message: "You have already checked in for this event." });
+    }
     next(err);
   }
 };
@@ -257,30 +251,17 @@ exports.manualCheckIn = async (req, res, next) => {
         .status(409)
         .json({ success: false, message: "Attendance already marked." });
 
-    let attendance = await Attendance.create({
-      event: event._id,
-      student: req.body.studentId,
-      method: "manual",
-      markedBy: req.user._id,
-    });
-    attendance = await attendance.populate(
-      "student",
-      "name rollNo branch year",
-    );
-
-    await awardCredit({
-      studentId: req.body.studentId,
-      source: "event",
-      refId: event._id,
-      points: event.pointsWorth,
-      hours: event.hoursWorth,
-      note: `Attended (manual): ${event.title}`,
-      awardedBy: req.user._id,
-      io,
-    });
-
+    const { attendance, credit } = await writeAttendance((session) => recordEventAttendance({
+      event, studentId: req.body.studentId, method: "manual", markedBy: req.user._id, session,
+    }), { allowStandalone: true });
+    if (credit) await publishEventCredit(io, attendance.student, [credit]);
+    attendance.$session(null);
+    await attendance.populate("student", "name rollNo branch year");
     res.status(201).json({ success: true, attendance });
   } catch (err) {
+    if (isDuplicateAttendance(err)) {
+      return res.status(409).json({ success: false, message: "Attendance already marked." });
+    }
     next(err);
   }
 };
@@ -294,52 +275,34 @@ exports.manualCheckIn = async (req, res, next) => {
 exports.removeAttendance = async (req, res, next) => {
   try {
     const io = req.app.get("io");
-    const attendance = await Attendance.findOne({
-      _id: req.params.attendanceId,
-      event: req.params.id,
-    });
-    if (!attendance)
-      return res
-        .status(404)
-        .json({ success: false, message: "Attendance record not found." });
+    const { studentId, credits, notification } = await writeAttendance(async (session) => {
+      const attendance = await Attendance.findOne({ _id: req.params.attendanceId, event: req.params.id }).session(session);
+      if (!attendance) throw attendanceError(404, "Attendance record not found.");
 
-    // Attendance has a unique {event, student} index and credit is only
-    // ever awarded once per successful check-in, so there should be at
-    // most one matching ledger entry — but guard with a lookup rather than
-    // assuming, in case of any historical duplicate.
-    const ledgerEntry = await PointsLedger.findOne({
-      student: attendance.student,
-      source: "event",
-      refId: attendance.event,
-    });
+      const { active } = await eventCreditRecords(attendance.student, [attendance.event], session);
+      const credits = [];
+      for (const originalEntry of active) {
+        credits.push(await reverseCredit({
+          studentId: attendance.student, originalEntry, session,
+          note: "Attendance correction — removed by admin", awardedBy: req.user._id,
+        }));
+      }
 
-    if (ledgerEntry) {
-      await reverseCredit({
-        studentId: attendance.student,
-        originalEntry: ledgerEntry,
-        note: "Attendance correction — removed by admin",
-        awardedBy: req.user._id,
-        io,
+      await Attendance.deleteOne({ _id: attendance._id }, { session });
+      await new AuditLog({
+        actor: req.user._id, action: "attendance.remove", targetType: "Attendance",
+        targetId: attendance._id, meta: { event: attendance.event, student: attendance.student },
+      }).save({ session });
+      const notification = await notify({
+        userId: attendance.student, title: "Attendance removed",
+        message: "An admin removed your attendance for an event. You can request a correction from your activity history.",
+        link: "/attendance-corrections", session,
       });
-    }
+      return { studentId: attendance.student, credits, notification };
+    }, { allowStandalone: true });
 
-    await Attendance.deleteOne({ _id: attendance._id });
-
-    await AuditLog.create({
-      actor: req.user._id,
-      action: "attendance.remove",
-      targetType: "Attendance",
-      targetId: attendance._id,
-      meta: { event: attendance.event, student: attendance.student },
-    });
-
-    await notify({
-      userId: attendance.student,
-      title: "Attendance correction",
-      message:
-        "Your attendance for an event was removed by an admin. If this seems wrong, contact your coordinator.",
-      io,
-    });
+    await publishEventCredit(io, studentId, credits);
+    if (io) io.to(`user:${studentId}`).emit("notification:new", notification);
 
     res.json({
       success: true,

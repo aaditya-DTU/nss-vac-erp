@@ -1,4 +1,4 @@
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryServer, MongoMemoryReplSet } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 
 let mongod;
@@ -6,8 +6,10 @@ let mongod;
 // Starts a real (but in-memory, disposable) MongoDB instance — tests run
 // against actual Mongoose models and real query behavior, not a mock, which
 // is what makes them worth trusting. Never touches the real MONGO_URI.
-async function connect() {
-  mongod = await MongoMemoryServer.create();
+async function connect({ replicaSet = false } = {}) {
+  mongod = replicaSet
+    ? await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } })
+    : await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
 }
 

@@ -19,10 +19,12 @@ import VerifyCertificate from './pages/VerifyCertificate';
 import EventJoin from './pages/EventJoin';
 
 import StudentDashboard from './pages/student/StudentDashboard';
+import AttendanceCorrections from './pages/student/AttendanceCorrections';
 import Tasks from './pages/student/Tasks';
 import TaskDetail from './pages/student/TaskDetail';
 
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminAttendanceCorrections from './pages/admin/AdminAttendanceCorrections';
 import AdminTasks from './pages/admin/AdminTasks';
 import AdminStudents from './pages/admin/AdminStudents';
 import AdminVerifyCertificate from './pages/admin/AdminVerifyCertificate';
@@ -54,6 +56,7 @@ export default function App() {
         <Route element={<Layout />}>
           {/* Student routes */}
           <Route path="/student" element={<ProtectedRoute roles={['student']}><StudentDashboard /></ProtectedRoute>} />
+          <Route path="/attendance-corrections" element={<ProtectedRoute roles={['student']}><AttendanceCorrections /></ProtectedRoute>} />
           <Route path="/tasks" element={<ProtectedRoute roles={['student']}><Tasks /></ProtectedRoute>} />
           <Route path="/tasks/:id" element={<ProtectedRoute roles={['student']}><TaskDetail /></ProtectedRoute>} />
           <Route path="/certificate" element={<ProtectedRoute roles={['student']}><Certificate /></ProtectedRoute>} />
@@ -63,6 +66,7 @@ export default function App() {
           <Route path="/admin/tasks" element={<ProtectedRoute roles={['admin']}><AdminTasks /></ProtectedRoute>} />
           <Route path="/admin/students" element={<ProtectedRoute roles={['admin']}><AdminStudents /></ProtectedRoute>} />
           <Route path="/admin/events" element={<ProtectedRoute roles={['admin']}><Events /></ProtectedRoute>} />
+          <Route path="/admin/attendance-corrections" element={<ProtectedRoute roles={['admin']}><AdminAttendanceCorrections /></ProtectedRoute>} />
           <Route path="/admin/verify-certificate" element={<ProtectedRoute roles={['admin']}><AdminVerifyCertificate /></ProtectedRoute>} />
           <Route path="/admin/chatbot-gaps" element={<ProtectedRoute roles={['admin']}><AdminUnanswered /></ProtectedRoute>} />
 

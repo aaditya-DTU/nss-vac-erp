@@ -14,5 +14,6 @@ const pointsLedgerSchema = new mongoose.Schema(
 );
 
 pointsLedgerSchema.index({ student: 1, createdAt: -1 });
+pointsLedgerSchema.index({ student: 1, source: 1, refId: 1 });
 
 module.exports = mongoose.model('PointsLedger', pointsLedgerSchema);

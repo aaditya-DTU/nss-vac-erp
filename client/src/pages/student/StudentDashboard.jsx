@@ -142,7 +142,7 @@ export default function StudentDashboard() {
       </div>
 
       <div className="card mt-6">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h3 className="font-display text-lg text-primary-900">
             My participated events
           </h3>
@@ -151,10 +151,10 @@ export default function StudentDashboard() {
               {participatedEvents.length} attended
             </span>
             <Link
-              to="/events"
+              to="/attendance-corrections"
               className="text-sm text-primary-600 hover:underline"
             >
-              Browse events
+              Attendance corrections
             </Link>
           </div>
         </div>
@@ -190,11 +190,16 @@ export default function StudentDashboard() {
               </div>
               <div className="text-right shrink-0">
                 <p className="text-sm font-medium text-primary-700">
-                  {e.hoursWorth} hrs · {e.pointsWorth} pts
+                  {e.creditedHours} hrs · {e.creditedPoints} pts credited
                 </p>
                 <p className="text-xs text-ink/40 capitalize">
                   {e.method === "manual" ? "Marked by admin" : "QR check-in"}
                 </p>
+                {e.status !== 'cancelled' && (e.status === 'completed' || new Date(e.endTime) <= new Date()) && (
+                  <Link to={`/attendance-corrections?event=${e.eventId}`} className="text-xs text-primary-600 hover:underline">
+                    Report missing credit
+                  </Link>
+                )}
               </div>
             </li>
           ))}

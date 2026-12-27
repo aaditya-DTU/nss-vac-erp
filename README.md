@@ -78,6 +78,7 @@ sahyog/
 ### Prerequisites
 - Node.js 18+
 - A MongoDB instance (local or Atlas)
+- A MongoDB replica set or sharded cluster for reviewing attendance corrections. The review transaction saves the decision, attendance, and credit together.
 - A Cloudinary account (file storage)
 - SMTP credentials (email/OTP delivery)
 - An API key for at least one AI provider (Groq, OpenAI, or Gemini) if you want the chatbot to work
@@ -183,6 +184,16 @@ All endpoints except `/api/health`, `/api/auth/*`, and `GET /api/certificates/ve
 | POST | `/:id/attendance/checkin` | Student | Check in via rotating QR + geolocation |
 | POST | `/:id/attendance/manual` | Admin | Manually mark attendance |
 | GET | `/:id/attendance` | Admin | View the attendance list |
+
+### Attendance corrections (`/api/attendance-corrections`)
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/events` | Student | List completed events and the student's check-in status |
+| GET | `/mine` | Student | Track the student's correction requests and decisions |
+| POST | `/` | Student | Request a missed check-in or missing event credit |
+| GET | `/` | Admin | List requests by review status |
+| GET | `/:id` | Admin | View a request with attendance and credit history |
+| PATCH | `/:id` | Admin | Approve or reject a correction request |
 
 ### Dashboard — `/api/dashboard`
 | Method | Endpoint | Auth | Description |

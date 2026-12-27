@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, ListChecks, CalendarDays, Trophy, Award, Users, LogOut, Megaphone, ShieldCheck, MessageCircleQuestion, Image, HandHelping, Lightbulb, X } from 'lucide-react';
+import { LayoutDashboard, ListChecks, CalendarDays, CalendarCheck, Trophy, Award, Users, LogOut, Megaphone, ShieldCheck, MessageCircleQuestion, Image, HandHelping, Lightbulb, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useAnnouncements } from '../context/AnnouncementContext';
 import api from '../api/axios';
@@ -9,6 +9,7 @@ const adminLinks = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/tasks', label: 'Tasks', icon: ListChecks },
   { to: '/admin/events', label: 'Events', icon: CalendarDays },
+  { to: '/admin/attendance-corrections', label: 'Attendance corrections', icon: CalendarCheck },
   { to: '/admin/students', label: 'Students', icon: Users },
   { to: '/announcements', label: 'Announcements', icon: Megaphone },
   { to: '/responsibilities', label: 'Responsibilities', icon: HandHelping },

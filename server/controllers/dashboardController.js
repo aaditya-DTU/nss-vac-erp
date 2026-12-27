@@ -3,6 +3,8 @@ const Task = require("../models/Task");
 const Submission = require("../models/Submission");
 const Event = require("../models/Event");
 const Attendance = require("../models/Attendance");
+const AttendanceCorrection = require("../models/AttendanceCorrection");
+const { eventCreditRecords } = require("../utils/eventAttendance");
 
 exports.adminDashboard = async (req, res, next) => {
   try {
@@ -10,12 +12,14 @@ exports.adminDashboard = async (req, res, next) => {
       totalStudents,
       activeTasks,
       pendingReviews,
+      pendingAttendanceCorrections,
       upcomingEvents,
       totalHoursAgg,
     ] = await Promise.all([
       User.countDocuments({ role: "student", isActive: true }),
       Task.countDocuments({ status: "published" }),
       Submission.countDocuments({ status: "pending" }),
+      AttendanceCorrection.countDocuments({ status: "pending" }),
       Event.countDocuments({ status: { $in: ["upcoming", "ongoing"] } }),
       User.aggregate([
         { $match: { role: "student" } },
@@ -45,6 +49,7 @@ exports.adminDashboard = async (req, res, next) => {
         totalStudents,
         activeTasks,
         pendingReviews,
+        pendingAttendanceCorrections,
         upcomingEvents,
         totalCommunityHours: totalHoursAgg[0]?.sum || 0,
       },
@@ -72,14 +77,24 @@ exports.studentDashboard = async (req, res, next) => {
         Attendance.find({ student: req.user._id })
           .populate(
             "event",
-            "title location startTime endTime hoursWorth pointsWorth",
+            "title location startTime endTime status hoursWorth pointsWorth",
           )
           .sort({ checkedInAt: -1 }),
       ]);
 
-    // Skip records whose event was deleted (populate returns null for those)
-    const participatedEvents = attendanceRecords
-      .filter((a) => a.event)
+    const attended = attendanceRecords.filter((attendance) => attendance.event);
+    const credits = new Map();
+    const { awards, reversals } = await eventCreditRecords(req.user._id, attended.map((attendance) => attendance.event._id));
+    const eventByAward = new Map(awards.map((entry) => [String(entry._id), String(entry.refId)]));
+    for (const entry of [...awards, ...reversals]) {
+      const eventId = entry.source === "event" ? String(entry.refId) : eventByAward.get(String(entry.refId));
+      const totals = credits.get(eventId) || { hours: 0, points: 0 };
+      totals.hours += entry.hours;
+      totals.points += entry.points;
+      credits.set(eventId, totals);
+    }
+
+    const participatedEvents = attended
       .map((a) => ({
         _id: a._id,
         eventId: a.event._id,
@@ -87,8 +102,11 @@ exports.studentDashboard = async (req, res, next) => {
         location: a.event.location,
         startTime: a.event.startTime,
         endTime: a.event.endTime,
+        status: a.event.status,
         hoursWorth: a.event.hoursWorth,
         pointsWorth: a.event.pointsWorth,
+        creditedHours: credits.get(String(a.event._id))?.hours ?? 0,
+        creditedPoints: credits.get(String(a.event._id))?.points ?? 0,
         checkedInAt: a.checkedInAt,
         method: a.method,
       }));

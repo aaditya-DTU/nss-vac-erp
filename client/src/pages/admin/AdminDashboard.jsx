@@ -71,8 +71,11 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      <div className="mt-6 flex gap-4 text-sm text-primary-700">
+      <div className="mt-6 flex flex-wrap gap-4 text-sm text-primary-700">
         <div className="card !py-3 !px-4">Total community hours logged: <strong>{stats.totalCommunityHours}</strong></div>
+        <Link to="/admin/attendance-corrections" className="card !py-3 !px-4 hover:bg-primary-50">
+          Attendance corrections pending <strong>{stats.pendingAttendanceCorrections}</strong>
+        </Link>
       </div>
     </>
   );

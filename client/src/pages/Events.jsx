@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { usePageTitle } from "../context/PageTitleContext";
 import api from "../api/axios";
@@ -925,6 +926,10 @@ export default function Events() {
             >
               <UserCheck size={14} /> Mark attendance manually
             </button>
+          ) : ledgerData?.event && ledgerData.event.status !== "cancelled" ? (
+            <Link to={`/attendance-corrections?event=${ledgerData.event._id}`} className="btn-secondary text-xs">
+              Request correction
+            </Link>
           ) : undefined
         }
         stats={

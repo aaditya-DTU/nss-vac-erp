@@ -53,6 +53,7 @@ app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/tasks', require('./routes/taskRoutes'));
 app.use('/api/submissions', require('./routes/submissionRoutes'));
 app.use('/api/events', require('./routes/eventRoutes'));
+app.use('/api/attendance-corrections', require('./routes/attendanceCorrectionRoutes'));
 app.use('/api/dashboard', require('./routes/dashboardRoutes'));
 app.use('/api/certificates', require('./routes/certificateRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));

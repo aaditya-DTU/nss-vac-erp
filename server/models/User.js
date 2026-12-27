@@ -7,7 +7,7 @@ const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    password: { type: String, required: true, minlength: 6, select: false },
+    password: { type: String, required() { return !this.rosterPending; }, minlength: 6, select: false },
     role: { type: String, enum: ROLES, default: 'student' },
 
     // Student-specific academic identity (DTU context)
@@ -15,6 +15,8 @@ const userSchema = new mongoose.Schema(
     branch: { type: String, trim: true },
     year: { type: Number, min: 1, max: 4 },
     section: { type: String, trim: true },
+    rosterSemester: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester' },
+    rosterPending: { type: Boolean, default: false },
 
     avatarUrl: { type: String, default: '' },
     phone: { type: String, trim: true },
@@ -39,7 +41,7 @@ userSchema.pre('save', async function (next) {
 });
 
 userSchema.methods.comparePassword = function (candidate) {
-  return bcrypt.compare(candidate, this.password);
+  return this.password ? bcrypt.compare(candidate, this.password) : false;
 };
 
 userSchema.methods.toSafeObject = function () {

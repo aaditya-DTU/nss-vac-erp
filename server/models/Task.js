@@ -60,6 +60,7 @@ const taskSchema = new mongoose.Schema(
       enum: ["draft", "published", "closed", "archived"],
       default: "published",
     },
+    archivedSemester: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester', index: true },
 
     attachments: [{ url: String, filename: String }],
     requiresProof: { type: Boolean, default: true },

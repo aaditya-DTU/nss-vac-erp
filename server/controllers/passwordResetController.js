@@ -97,7 +97,7 @@ exports.verifyResetOtp = async (req, res, next) => {
     }
 
     const user = await User.findOne({ email: email.toLowerCase(), role: 'student' });
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(404).json({ success: false, message: 'Account not found.' });
     }
 
@@ -129,7 +129,7 @@ exports.resetPassword = async (req, res, next) => {
     }
 
     const user = await User.findById(decoded.id);
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(404).json({ success: false, message: 'Account not found.' });
     }
 
@@ -144,6 +144,10 @@ exports.resetPassword = async (req, res, next) => {
     }
 
     user.password = newPassword;
+    if (user.rosterPending) {
+      user.rosterPending = false;
+      user.isVerified = true;
+    }
     await user.save();
     await PasswordResetOtp.deleteOne({ email: user.email });
 

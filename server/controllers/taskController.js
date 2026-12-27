@@ -29,7 +29,7 @@ async function resolveAudience(task) {
 exports.createTask = async (req, res, next) => {
   try {
     const io = req.app.get("io");
-    const task = await Task.create({ ...req.body, createdBy: req.user._id });
+    const task = await Task.create({ ...req.body, createdBy: req.user._id, archivedSemester: undefined });
 
     const audience = await resolveAudience(task);
     task.stats.assignedCount = audience.length;
@@ -169,10 +169,15 @@ exports.getTask = async (req, res, next) => {
 exports.updateTask = async (req, res, next) => {
   try {
     const io = req.app.get("io");
-    const task = await Task.findByIdAndUpdate(req.params.id, req.body, {
+    const fields = ['title', 'description', 'category', 'assignedTo', 'points', 'hoursWorth', 'deadline', 'priority', 'status', 'attachments', 'requiresProof', 'proofType'];
+    const updates = Object.fromEntries(fields.filter((field) => Object.hasOwn(req.body, field)).map((field) => [field, req.body[field]]));
+    const task = await Task.findOneAndUpdate({ _id: req.params.id, archivedSemester: null }, updates, {
       new: true,
       runValidators: true,
     });
+    if (!task && await Task.exists({ _id: req.params.id })) {
+      return res.status(409).json({ success: false, message: "This task belongs to an archived semester." });
+    }
     if (!task)
       return res
         .status(404)

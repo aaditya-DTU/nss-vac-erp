@@ -78,7 +78,7 @@ sahyog/
 ### Prerequisites
 - Node.js 18+
 - A MongoDB instance (local or Atlas)
-- A MongoDB replica set or sharded cluster for reviewing attendance corrections. The review transaction saves the decision, attendance, and credit together.
+- A MongoDB replica set or sharded cluster for attendance correction reviews and semester rollovers. These workflows use transactions to save related records together.
 - A Cloudinary account (file storage)
 - SMTP credentials (email/OTP delivery)
 - An API key for at least one AI provider (Groq, OpenAI, or Gemini) if you want the chatbot to work
@@ -114,6 +114,12 @@ cd server
 npm test
 ```
 Uses `mongodb-memory-server`, so no real database connection is needed for tests.
+
+### Semester rollover
+
+Open **Students → Semester rollover** as an admin. The CSV template includes `name,email,rollNo,branch,year,section`. Preview additions and profile changes, correct any identity conflicts in the file or student records, then apply. Dates follow IST and the new semester starts immediately when applied.
+
+An archive stores the prior roster with its hours and points at rollover, plus tasks and events with deadlines or end dates in the prior term. Submissions and attendance stay available through the archive reports. Students absent from the CSV retain their accounts. New roster students use **Set or reset your password** on the sign-in page to verify their university email and set their first password.
 
 ---
 

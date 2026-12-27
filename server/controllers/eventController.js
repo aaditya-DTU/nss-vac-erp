@@ -11,9 +11,16 @@ const {
 } = require("../utils/eventAttendance");
 const { distanceMeters } = require("../utils/geo");
 
+async function unavailableEvent(res, id) {
+  if (await Event.exists({ _id: id })) {
+    return res.status(409).json({ success: false, message: "This event belongs to an archived semester." });
+  }
+  return res.status(404).json({ success: false, message: "Event not found." });
+}
+
 exports.createEvent = async (req, res, next) => {
   try {
-    const event = await Event.create({ ...req.body, createdBy: req.user._id });
+    const event = await Event.create({ ...req.body, createdBy: req.user._id, archivedSemester: undefined });
     res.status(201).json({ success: true, event });
   } catch (err) {
     next(err);
@@ -39,14 +46,11 @@ exports.updateEvent = async (req, res, next) => {
       if (req.body[k] !== undefined) updates[k] = req.body[k];
     });
 
-    const event = await Event.findByIdAndUpdate(req.params.id, updates, {
+    const event = await Event.findOneAndUpdate({ _id: req.params.id, archivedSemester: null }, updates, {
       new: true,
       runValidators: true,
     });
-    if (!event)
-      return res
-        .status(404)
-        .json({ success: false, message: "Event not found." });
+    if (!event) return await unavailableEvent(res, req.params.id);
     res.json({ success: true, event });
   } catch (err) {
     next(err);
@@ -89,15 +93,12 @@ exports.listEvents = async (req, res, next) => {
 
 exports.registerForEvent = async (req, res, next) => {
   try {
-    const event = await Event.findByIdAndUpdate(
-      req.params.id,
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, archivedSemester: null },
       { $addToSet: { registeredStudents: req.user._id } },
       { new: true },
     );
-    if (!event)
-      return res
-        .status(404)
-        .json({ success: false, message: "Event not found." });
+    if (!event) return await unavailableEvent(res, req.params.id);
     res.json({ success: true, event });
   } catch (err) {
     next(err);
@@ -106,15 +107,12 @@ exports.registerForEvent = async (req, res, next) => {
 
 exports.openAttendance = async (req, res, next) => {
   try {
-    const event = await Event.findByIdAndUpdate(
-      req.params.id,
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, archivedSemester: null },
       { isAttendanceOpen: true, status: "ongoing" },
       { new: true },
     );
-    if (!event)
-      return res
-        .status(404)
-        .json({ success: false, message: "Event not found." });
+    if (!event) return await unavailableEvent(res, req.params.id);
     res.json({ success: true, event });
   } catch (err) {
     next(err);
@@ -123,11 +121,12 @@ exports.openAttendance = async (req, res, next) => {
 
 exports.closeAttendance = async (req, res, next) => {
   try {
-    const event = await Event.findByIdAndUpdate(
-      req.params.id,
+    const event = await Event.findOneAndUpdate(
+      { _id: req.params.id, archivedSemester: null },
       { isAttendanceOpen: false, status: "completed" },
       { new: true },
     );
+    if (!event) return await unavailableEvent(res, req.params.id);
     res.json({ success: true, event });
   } catch (err) {
     next(err);

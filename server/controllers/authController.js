@@ -44,6 +44,9 @@ exports.register = async (req, res, next) => {
     }
 
     const existing = await User.findOne({ email: email.toLowerCase() });
+    if (existing?.rosterPending) {
+      return res.status(409).json({ success: false, message: 'Your account was added through the semester roster. Choose Set or reset your password on the sign-in page.' });
+    }
     if (existing && existing.isVerified) {
       return res.status(409).json({ success: false, message: 'An account with this email already exists. Try logging in.' });
     }
@@ -52,12 +55,8 @@ exports.register = async (req, res, next) => {
     // rather than blocking the person from ever retrying — this also
     // naturally handles someone mistyping their password the first time.
     if (existing && !existing.isVerified) {
-      existing.name = name;
+      if (!existing.rosterSemester) Object.assign(existing, { name, rollNo, branch, year, section });
       existing.password = password;
-      existing.rollNo = rollNo;
-      existing.branch = branch;
-      existing.year = year;
-      existing.section = section;
       await existing.save();
     } else {
       await User.create({ name, email, password, rollNo, branch, year, section, role: 'student', isVerified: false });
@@ -124,7 +123,8 @@ exports.logout = async (req, res) => {
 
 exports.updateMe = async (req, res, next) => {
   try {
-    const allowed = ['name', 'phone', 'avatarUrl', 'branch', 'year', 'section'];
+    const allowed = ['name', 'phone', 'avatarUrl'];
+    if (!req.user.rosterSemester) allowed.push('branch', 'year', 'section');
     const updates = {};
     allowed.forEach((key) => {
       if (req.body[key] !== undefined) updates[key] = req.body[key];

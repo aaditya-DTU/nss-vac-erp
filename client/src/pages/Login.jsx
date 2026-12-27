@@ -88,7 +88,7 @@ export default function Login() {
               to="/forgot-password"
               className="text-xs text-primary-600 hover:underline"
             >
-              Forgot password?
+              Set or reset your password
             </Link>
           </div>
 

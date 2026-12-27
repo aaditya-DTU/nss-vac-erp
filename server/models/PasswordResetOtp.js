@@ -1,11 +1,9 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-// Deliberately a separate collection from EmailOtp rather than a shared one
-// with a `purpose` field. Registration-OTP verification (verifyOtp) flips
-// isVerified and logs the user in on success — that logic must never be
-// reachable from a password-reset code. Keeping them as two models makes
-// that impossible by construction instead of relying on an if-check.
+// Password codes and registration codes use separate collections. Password
+// setup verifies a roster-provisioned account only after its owner sets the
+// first password. The password flow never issues a login session.
 const passwordResetOtpSchema = new mongoose.Schema(
   {
     email: { type: String, required: true, lowercase: true, trim: true, unique: true },

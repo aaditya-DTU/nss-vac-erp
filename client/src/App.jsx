@@ -27,6 +27,7 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminAttendanceCorrections from './pages/admin/AdminAttendanceCorrections';
 import AdminTasks from './pages/admin/AdminTasks';
 import AdminStudents from './pages/admin/AdminStudents';
+import AdminSemesterRollover from './pages/admin/AdminSemesterRollover';
 import AdminVerifyCertificate from './pages/admin/AdminVerifyCertificate';
 import AdminUnanswered from './pages/admin/AdminUnanswered';
 
@@ -65,6 +66,7 @@ export default function App() {
           <Route path="/admin" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
           <Route path="/admin/tasks" element={<ProtectedRoute roles={['admin']}><AdminTasks /></ProtectedRoute>} />
           <Route path="/admin/students" element={<ProtectedRoute roles={['admin']}><AdminStudents /></ProtectedRoute>} />
+          <Route path="/admin/semesters" element={<ProtectedRoute roles={['admin']}><AdminSemesterRollover /></ProtectedRoute>} />
           <Route path="/admin/events" element={<ProtectedRoute roles={['admin']}><Events /></ProtectedRoute>} />
           <Route path="/admin/attendance-corrections" element={<ProtectedRoute roles={['admin']}><AdminAttendanceCorrections /></ProtectedRoute>} />
           <Route path="/admin/verify-certificate" element={<ProtectedRoute roles={['admin']}><AdminVerifyCertificate /></ProtectedRoute>} />

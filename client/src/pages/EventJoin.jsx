@@ -72,7 +72,9 @@ export default function EventJoin() {
           <p className="text-ink/70">{event.hoursWorth} hrs · {event.pointsWorth} pts</p>
         </div>
 
-        {joined ? (
+        {event.archivedSemester ? (
+          <p className="text-sm text-ink/70">Registration is closed for this archived event.</p>
+        ) : joined ? (
           <div className="text-green-600 flex flex-col items-center gap-2">
             <CheckCircle2 size={36} />
             <p className="font-medium">You're registered!</p>

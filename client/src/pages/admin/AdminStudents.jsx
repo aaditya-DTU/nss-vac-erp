@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { usePageTitle } from "../../context/PageTitleContext";
 import api from "../../api/axios";
@@ -234,7 +235,8 @@ export default function AdminStudents() {
             setPage(1);
           }}
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/semesters" className="btn-secondary">Semester rollover</Link>
           <button
             onClick={() => setShowAddModal(true)}
             className="btn-primary flex items-center gap-2"

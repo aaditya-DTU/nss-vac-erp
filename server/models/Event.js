@@ -30,6 +30,7 @@ const eventSchema = new mongoose.Schema(
 
     registeredStudents: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     status: { type: String, enum: ['upcoming', 'ongoing', 'completed', 'cancelled'], default: 'upcoming' },
+    archivedSemester: { type: mongoose.Schema.Types.ObjectId, ref: 'Semester', index: true },
   },
   { timestamps: true }
 );
